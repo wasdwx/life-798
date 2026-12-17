@@ -35,7 +35,17 @@ public class WaterApi {
             final String did,
             final Callback cb
     ) {
-        IlifeApi.devStartWithToken(appToken, did, new IlifeApi.TextCallback() {
+        startWithToken(appToken, "", did, cb);
+    }
+
+    /** 使用调用时冻结的设备控制登录信息与 UID 启动设备。 */
+    public static void startWithToken(
+            final String appToken,
+            final String uid,
+            final String did,
+            final Callback cb
+    ) {
+        IlifeApi.devStartWithToken(appToken, uid, did, new IlifeApi.TextCallback() {
             @Override
             public void onResult(String text, String err) {
                 if (text != null) {

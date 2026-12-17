@@ -18,7 +18,7 @@ class DashboardUiStateFactoryTest {
 
         assertEquals("--", state.summary.scoreTitle)
         assertTrue(state.summary.scoreSubtitle.contains("钱包未获取"))
-        assertEquals("积分登录已完成 · 设备登录未完成", state.summary.accountSubtitle)
+        assertEquals("未登录", state.summary.accountSubtitle)
         assertEquals(1, state.accounts.size)
         assertTrue(state.accounts.single().isCurrent)
     }
@@ -28,7 +28,7 @@ class DashboardUiStateFactoryTest {
         val state = DashboardUiStateFactory.from(null, 0)
 
         assertEquals("未登录", state.accountTitle)
-        assertEquals("完成设备登录后即可使用设备", state.accountSubtitle)
+        assertEquals("登录账号后即可使用设备与积分", state.accountSubtitle)
         assertEquals("--", state.scoreTitle)
         assertEquals("登录后查看积分与钱包", state.scoreSubtitle)
         assertFalse(state.hasAccount)
@@ -51,7 +51,7 @@ class DashboardUiStateFactoryTest {
         val state = DashboardUiStateFactory.from(account, 2, 2380, walletBalance = 5.0)
 
         assertEquals("测试账户", state.accountTitle)
-        assertEquals("设备与积分登录均已完成", state.accountSubtitle)
+        assertEquals("已登录", state.accountSubtitle)
         assertEquals("≈¥7.38", state.scoreTitle)
         assertEquals("钱包 ¥5.00  +  积分 2380（≈¥2.38）", state.scoreSubtitle)
         assertTrue(state.hasAccount)
@@ -133,10 +133,10 @@ class DashboardUiStateFactoryTest {
 
         assertEquals(2, states.size)
         assertTrue(states[0].isCurrent)
-        assertEquals("设备与积分登录均已完成", states[0].subtitle)
-        assertEquals("设备与积分登录均已完成", states[0].tokenSummary)
+        assertEquals("已登录", states[0].subtitle)
+        assertEquals("已登录", states[0].tokenSummary)
         assertEquals("1 台设备", states[0].deviceSummary)
         assertFalse(states[1].isCurrent)
-        assertEquals("设备登录已完成 · 可补充积分登录", states[1].subtitle)
+        assertEquals("已登录", states[1].subtitle)
     }
 }

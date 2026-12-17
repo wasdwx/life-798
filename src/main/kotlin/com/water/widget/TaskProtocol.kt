@@ -5,8 +5,14 @@ import org.json.JSONObject
 /** Request identity is explicit; a token's text cannot identify its platform. */
 object TaskProtocol {
     @JvmStatic fun appType(platform: TaskPlatform) = if (platform == TaskPlatform.APP) "1,1" else "1,5"
-    @JvmStatic fun version(platform: TaskPlatform) = if (platform == TaskPlatform.APP) "3.1.9" else "2.0.178"
-    fun preferredPlatform(account: Account) = if (account.hasToken()) TaskPlatform.MAIN else TaskPlatform.APP
+    @JvmStatic fun version(platform: TaskPlatform) =
+        if (platform == TaskPlatform.APP) OfficialProtocol.APP else OfficialProtocol.MINI_TASK
+    /** 统一使用官方 App 通道；支付宝小程序登录已移除。 */
+    @Suppress("UNUSED_PARAMETER")
+    fun preferredPlatform(account: Account) = TaskPlatform.APP
+    /** 读取积分/流水统一使用官方 App 通道。 */
+    @Suppress("UNUSED_PARAMETER")
+    fun preferredReadPlatform(account: Account) = TaskPlatform.APP
     fun token(account: Account, platform: TaskPlatform): String =
         (if (platform == TaskPlatform.APP) account.appToken else account.token).orEmpty()
 
@@ -30,6 +36,21 @@ object TaskProtocol {
                 put("addScoreType", 1)
             }
         }
+    }
+
+    /** 服务端明确返回版本不兼容（如激励视频切至广告平台 SSV 回调后固定报「版本过低」）。 */
+    fun isVersionBlockedFailure(json: JSONObject?): Boolean {
+        if (json == null || json.optInt("code", -999) == 0) return false
+        val msg = json.optString("msg", "")
+        return msg.contains("版本过低") || msg.contains("更新APP") || msg.contains("升级最新版")
+    }
+
+    /** 同一个任务在当前批次里继续尝试剩余轮次也必然失败（版本拦截 / 已达上限 / 已完成）。 */
+    fun shouldSkipRemainingRounds(json: JSONObject?): Boolean {
+        if (isVersionBlockedFailure(json)) return true
+        if (json == null || json.optInt("code", -999) == 0) return false
+        val msg = json.optString("msg", "")
+        return msg.contains("上限") || msg.contains("已完成")
     }
 
     fun failure(json: JSONObject?, error: String?, token: String): String {

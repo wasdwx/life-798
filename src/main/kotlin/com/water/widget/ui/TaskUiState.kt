@@ -28,8 +28,8 @@ object TaskUiStateFactory {
         lanes: List<TaskLaneState> = emptyList(),
         result: TaskRunResult = TaskRunResult.NONE
     ): TaskUiState {
-        val runnable = accounts.count { it.hasToken() || it.hasAppToken() }
-        val dual = accounts.count { it.hasToken() && it.hasAppToken() }
+        val runnable = accounts.count { it.hasAppToken() }
+        val dual = 0
         return TaskUiState(
             totalAccounts = accounts.size,
             runnableAccounts = runnable,
@@ -39,7 +39,7 @@ object TaskUiStateFactory {
             canRun = !running && runnable > 0,
             summary = when {
                 accounts.isEmpty() -> "请先添加账户"
-                runnable == 0 -> "请完成用水登录或积分登录"
+                runnable == 0 -> "请先完成账号登录"
                 else -> "$runnable 个账号可运行"
             },
             logs = logs,

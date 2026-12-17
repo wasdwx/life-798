@@ -34,36 +34,33 @@ class ScoreActivity : ComponentActivity() {
 
     private fun refreshScores() {
         val generation = ++refreshGeneration
-        accounts = AccountStore.list(this).filter { it.hasToken() || it.hasAppToken() }
+        accounts = AccountStore.list(this).filter { it.hasAppToken() }
         states = accounts.map { account ->
-            if (account.hasAppToken()) {
-                ScoreUiStateFactory.loading(account).copy(billLoading = true)
-            } else {
-                ScoreUiStateFactory.loading(account).copy(billMessage = "需要设备登录信息才能查看接水记录")
-            }
+            ScoreUiStateFactory.loading(account).copy(billLoading = true)
         }
 
         accounts.forEachIndexed { index, account ->
             loadAccountScore(generation, index, account)
-            if (account.hasAppToken()) loadBillPage(index, generation, 0)
+            loadBillPage(index, generation, 0)
         }
     }
 
     private fun loadAccountScore(generation: Int, index: Int, account: Account) {
-        val token = account.token?.takeIf { it.isNotBlank() } ?: account.appToken
-        if (token.isNullOrBlank()) {
+        val platform = TaskProtocol.preferredReadPlatform(account)
+        val token = TaskProtocol.token(account, platform)
+        if (token.isBlank()) {
             updateScore(generation, index, ScoreUiStateFactory.from(account, null, null, "缺少可用 Token"))
             return
         }
 
-        val platform = TaskProtocol.preferredPlatform(account)
+        val useApp = platform == TaskPlatform.APP
         IlifeApi.missionLstWithToken(token, platform) { missionJson, missionErr ->
-            IlifeApi.scoreLstWithToken(token) { scoreJson, scoreErr ->
+            IlifeApi.scoreLstWithToken(token, useApp) { scoreJson, scoreErr ->
                 runOnUiThread {
                     if (generation != refreshGeneration || isDestroyed) return@runOnUiThread
                     // 登录态失效（业务码 -99）不再直接清 token：只提示，并把结果记进共享登录状态。
-                    val loginError = TokenValidity.expiredMessage(missionJson, !account.hasToken())
-                        ?: TokenValidity.expiredMessage(scoreJson, !account.hasToken())
+                    val loginError = TokenValidity.expiredMessage(missionJson, useApp)
+                        ?: TokenValidity.expiredMessage(scoreJson, useApp)
                     val error = loginError ?: missionErr ?: scoreErr
                     val state = ScoreUiStateFactory.from(account, missionJson, scoreJson, error)
                     if (state.isReady && state.validScore >= 0 && state.validScore != account.score) {
@@ -72,7 +69,7 @@ class ScoreActivity : ComponentActivity() {
                     }
                     val validity = TokenValidity.from(missionJson ?: scoreJson)
                     if (validity == TokenValidity.VALID || validity == TokenValidity.EXPIRED) {
-                        LoginStatusStore.record(account, !account.hasToken(), validity)
+                        LoginStatusStore.record(account, useApp, validity)
                     }
                     updateScore(generation, index, state)
                 }

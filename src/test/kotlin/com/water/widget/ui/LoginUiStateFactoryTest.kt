@@ -7,24 +7,24 @@ import org.junit.Test
 
 class LoginUiStateFactoryTest {
     @Test
-    fun `积分登录说明可获得更多积分`() {
+    fun `旧支付宝入口也统一指向 App 账号登录`() {
         val state = LoginUiStateFactory.from(LoginPlatform.ALIPAY, false, false, "13800000000", "", "")
 
-        assertEquals("积分登录", state.platformTitle)
-        assertEquals("可选：领取支付宝积分任务，获得更多积分", state.platformDescription)
-        assertEquals("完成积分登录", state.actionLabel)
+        assertEquals("App 账号登录", state.platformTitle)
+        assertEquals("接水、钱包和积分任务共用这项登录", state.platformDescription)
+        assertEquals("完成登录", state.actionLabel)
         assertTrue(state.canLoadCaptcha)
         assertFalse(state.canSendSms)
         assertFalse(state.canLogin)
     }
 
     @Test
-    fun `设备登录标明为必需项`() {
+    fun `App 账号登录标明共用范围`() {
         val state = LoginUiStateFactory.from(LoginPlatform.APP, true, true, "13800000000", "1234", "1234")
 
-        assertEquals("用水登录", state.platformTitle)
-        assertEquals("接水、钱包和 App 积分任务需要此项登录", state.platformDescription)
-        assertEquals("完成用水登录", state.actionLabel)
+        assertEquals("App 账号登录", state.platformTitle)
+        assertEquals("接水、钱包和积分任务共用这项登录", state.platformDescription)
+        assertEquals("完成登录", state.actionLabel)
         assertTrue(state.canSendSms)
         assertTrue(state.canLogin)
     }

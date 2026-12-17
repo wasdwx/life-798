@@ -118,6 +118,14 @@ android {
     }
 }
 
+androidComponents {
+    // 允许 debug 诊断包安装在 Android 12 (API 32) 模拟器/测试机上；
+    // release 保持 minSdk = 33 不变。API < 33 上已对 miuix-blur 做运行时降级。
+    beforeVariants(selector().withBuildType("debug")) { variantBuilder ->
+        variantBuilder.minSdk = 32
+    }
+}
+
 kotlin {
     jvmToolchain(21)
     compilerOptions {

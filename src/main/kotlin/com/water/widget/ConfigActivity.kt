@@ -220,7 +220,7 @@ class ConfigActivity : ComponentActivity() {
                 true
             }
             TaskForegroundService.StartResult.NO_ACCOUNTS -> {
-                toast("没有可运行账号，请先完成设备或积分登录")
+                toast("没有可运行账号，请先登录账号")
                 false
             }
             TaskForegroundService.StartResult.RISK_NOT_CONFIRMED -> {
@@ -344,13 +344,13 @@ class ConfigActivity : ComponentActivity() {
         val generation = ++scoreGeneration
         val account = AccountStore.getCurrent(this)
         val accountPhone = account?.phone
-        val token = account?.token?.takeIf { it.isNotBlank() } ?: account?.appToken?.takeIf { it.isNotBlank() }
-        if (account == null || token.isNullOrBlank()) {
+        val platform = account?.let(TaskProtocol::preferredReadPlatform)
+        val token = if (account != null && platform != null) TaskProtocol.token(account, platform) else ""
+        if (account == null || platform == null || token.isBlank()) {
             viewModel.setCurrentScoreData(null, null)
             onComplete()
             return
         }
-        val platform = TaskProtocol.preferredPlatform(account)
         var pending = 3
         var score: Int? = null
         var logs: JSONObject? = null
@@ -377,7 +377,7 @@ class ConfigActivity : ComponentActivity() {
             }
             complete()
         } }
-        IlifeApi.scoreLstWithToken(token) { json, _ -> runOnUiThread { logs = json; complete() } }
+        IlifeApi.scoreLstWithToken(token, platform == TaskPlatform.APP) { json, _ -> runOnUiThread { logs = json; complete() } }
         val walletToken = account.appToken?.takeIf { it.isNotBlank() } ?: token
         IlifeApi.walletOwnerWithToken(walletToken) { json, _ -> runOnUiThread {
             balance = runCatching { json?.let { WalletResponseParser.dashboardBalance(it, account.eid) } }.getOrNull()
@@ -440,7 +440,7 @@ class ConfigActivity : ComponentActivity() {
         onComplete: () -> Unit = {}
     ) {
         val account = AccountStore.getCurrent(this)
-        if (account == null || (!account.hasToken() && !account.hasAppToken())) {
+        if (account == null || !account.hasAppToken()) {
             if (showFeedback) toast("请先登录")
             onComplete()
             return
@@ -471,6 +471,11 @@ class ConfigActivity : ComponentActivity() {
                                 if (showFeedback) toast("同步失败：code=$code")
                                 return@runOnUiThread
                             }
+                        }
+
+                        val key = UseScorePreference.accountKey(account)
+                        if (key.isNotBlank()) {
+                            UseScorePreference.reconcile(this@ConfigActivity, key, UseScoreSync.evaluateRead(json))
                         }
 
                         val favos = json.optJSONObject("data")?.optJSONArray("favos")
@@ -514,7 +519,7 @@ class ConfigActivity : ComponentActivity() {
             return false
         }
         if (!account.hasAppToken()) {
-            toast("请用同一手机号再次短信登录，并选择用水登录")
+            toast("请重新短信登录当前账号")
             return false
         }
 

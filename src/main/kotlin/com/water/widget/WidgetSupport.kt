@@ -12,6 +12,7 @@ import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.os.BundleCompat
 import com.water.widget.ui.UsageHistoryStore
 import java.util.Locale
 
@@ -235,7 +236,11 @@ object WidgetSupport {
     }
 
     internal fun widgetSizes(options: Bundle): List<SizeF> {
-        val reported = options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+        val reported = BundleCompat.getParcelableArrayList(
+            options,
+            AppWidgetManager.OPTION_APPWIDGET_SIZES,
+            SizeF::class.java
+        )
             .orEmpty().filter { it.width > 0 && it.height > 0 }.distinct()
         if (reported.isNotEmpty()) return reported.take(16) // RemoteViews 最多接受 16 个尺寸。
         val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).toFloat()

@@ -76,22 +76,21 @@ class AccountsActivity : ComponentActivity() {
         when (val state = dialog) {
             DialogState.AddToken -> TextEntryDialog(
                 title = "手动添加登录信息",
-                message = "用水登录用于接水和钱包，积分登录可稍后补充。保存前会在线核验账户，登录信息属于敏感内容，请勿分享给他人。",
+                message = "填写官方 App 登录 Token，用于接水、钱包和积分任务。保存前会在线核验账户，登录信息属于敏感内容，请勿分享给他人。",
                 fields = listOf(
                     "手机号" to "",
-                    "积分登录（支付宝，可选）" to "",
-                    "用水登录（App，必需）" to ""
+                    "App 登录 Token" to ""
                 ),
-                sensitiveFields = setOf(1, 2),
+                sensitiveFields = setOf(1),
                 onDismiss = { dialog = null },
                 onConfirm = { dialog = null; addByToken(it) }
             )
             is DialogState.SetAppToken -> {
                 val account = AccountStore.get(this, state.phone)
                 TextEntryDialog(
-                    title = "手动填写用水登录",
-                    message = "用水登录为必需项，用于设备启动、App 端积分任务与钱包充值。",
-                    fields = listOf("用水登录（App）" to account?.appToken.orEmpty()),
+                    title = "手动填写登录信息",
+                    message = "用于接水、钱包和积分任务。",
+                    fields = listOf("App 登录 Token" to account?.appToken.orEmpty()),
                     sensitiveFields = setOf(0),
                     onDismiss = { dialog = null },
                     onConfirm = { values ->
@@ -104,10 +103,10 @@ class AccountsActivity : ComponentActivity() {
             }
             is DialogState.Reveal -> {
                 val account = AccountStore.get(this, state.phone)
-                val token = if (state.app) account?.appToken.orEmpty() else account?.token.orEmpty()
+                val token = account?.appToken.orEmpty()
                 AlertDialog(
                     onDismissRequest = { dialog = null },
-                    title = { Text(if (state.app) "用水登录信息" else "积分登录信息") },
+                    title = { Text("App 登录信息") },
                     text = { Text("这是一段敏感登录信息，请勿发送给他人或粘贴到不可信应用。\n\n$token") },
                     confirmButton = { TextButton(onClick = { copySensitive(token); dialog = null }) { Text("复制登录信息") } },
                     dismissButton = { TextButton(onClick = { dialog = null }) { Text("关闭") } }
@@ -131,9 +130,7 @@ class AccountsActivity : ComponentActivity() {
                 phone = account.phone.orEmpty(),
                 title = account.toString(),
                 current = account.phone == current,
-                alipayToken = account.token.orEmpty(),
                 appToken = account.appToken.orEmpty(),
-                alipayStatus = LoginStatusStore.status(account, false),
                 appStatus = LoginStatusStore.status(account, true),
                 deviceSummary = account.rememberedDevices()
                     .takeIf { it.isNotEmpty() }
@@ -144,59 +141,49 @@ class AccountsActivity : ComponentActivity() {
     }
 
     /**
-     * 只读复核一个账户的两条登录信息。
+     * 只读复核一个账户的 App 登录信息。
      *
      * 三条防陈旧规则，缺一不可：
-     *  1. 同一 (手机号, 平台) 只保留最后一次请求，过期响应直接丢弃；
+     *  1. 同一手机号只保留最后一次请求，过期响应直接丢弃；
      *  2. 回调时重新从 AccountStore 读账户，避免用旧快照覆盖；
      *  3. 当前 token 与发起请求时的 token 不同则丢弃（用户期间重新登录过）。
      *
      * 检测失败（网络错误 / json 为空）记 FAILED 而不是 EXPIRED：断网不等于登录失效。
      */
     private fun checkLogins(account: Account) {
-        listOf(false, true).forEach { app ->
-            val token = (if (app) account.appToken else account.token).orEmpty()
-            if (token.isBlank()) return@forEach
-            val key = account.phone to app
-            // 同一 token 正在检测中就不重复发请求。
-            if (loginStates[key]?.let { it.token == token && it.status == TokenValidity.CHECKING } == true) return@forEach
-            val checking = CheckedLogin(token, TokenValidity.CHECKING)
-            loginStates[key] = checking
-            LoginStatusStore.record(account, app, TokenValidity.CHECKING)
-            val callback = IlifeApi.JsonCallback { json, _ ->
-                runOnUiThread {
-                    if (loginStates[key] !== checking) return@runOnUiThread
-                    val current = AccountStore.get(this, account.phone) ?: return@runOnUiThread
-                    if ((if (app) current.appToken else current.token) != token) return@runOnUiThread
-                    val status = TokenValidity.from(json)
-                    loginStates[key] = CheckedLogin(token, status)
-                    LoginStatusStore.record(current, app, status)
-                }
-            }
-            if (app) {
-                // 用水登录：用 App 身份头只读查询账户信息。
-                IlifeApi.checkLoginStatus(
-                    token,
-                    TaskProtocol.appType(TaskPlatform.APP),
-                    TaskProtocol.version(TaskPlatform.APP),
-                    callback
-                )
-            } else {
-                // 积分登录：用小程序身份头读任务列表（积分侧没有单独的会话检查接口）。
-                IlifeApi.missionLstWithToken(token, TaskPlatform.MAIN, callback)
+        val token = account.appToken.orEmpty()
+        if (token.isBlank()) return
+        val key = account.phone to true
+        if (loginStates[key]?.let { it.token == token && it.status == TokenValidity.CHECKING } == true) return
+        val checking = CheckedLogin(token, TokenValidity.CHECKING)
+        loginStates[key] = checking
+        LoginStatusStore.record(account, true, TokenValidity.CHECKING)
+        val callback = IlifeApi.JsonCallback { json, _ ->
+            runOnUiThread {
+                if (loginStates[key] !== checking) return@runOnUiThread
+                val current = AccountStore.get(this, account.phone) ?: return@runOnUiThread
+                if (current.appToken != token) return@runOnUiThread
+                val status = TokenValidity.from(json)
+                loginStates[key] = CheckedLogin(token, status)
+                LoginStatusStore.record(current, true, status)
             }
         }
+        IlifeApi.checkLoginStatus(
+            token,
+            TaskProtocol.appType(TaskPlatform.APP),
+            TaskProtocol.version(TaskPlatform.APP),
+            callback
+        )
     }
 
     private fun addByToken(values: List<String>) {
         val phone = values.getOrElse(0) { "" }.trim()
-        val token = values.getOrElse(1) { "" }.trim()
-        val appToken = values.getOrElse(2) { "" }.trim()
-        if (phone.isBlank() || (token.isBlank() && appToken.isBlank())) {
-            toast("请填写手机号和至少一条登录信息")
+        val appToken = values.getOrElse(1) { "" }.trim()
+        if (phone.isBlank() || appToken.isBlank()) {
+            toast("请填写手机号和 App 登录 Token")
             return
         }
-        verifyAndSaveTokens(phone, token, appToken, null, setCurrent = true)
+        verifyAndSaveTokens(phone, "", appToken, null, setCurrent = true)
     }
 
     private fun verifyAndSaveTokens(
@@ -267,7 +254,7 @@ class AccountsActivity : ComponentActivity() {
                         val account = existing ?: Account(phone)
                         val oldPhone = account.phone.orEmpty()
                         account.phone = phone
-                        account.token = resolution.mainToken
+                        account.token = ""
                         account.appToken = resolution.appToken
                         resolution.uid.takeIf(String::isNotBlank)?.let { account.uid = it }
                         resolution.eid.takeIf(String::isNotBlank)?.let { account.eid = it }
@@ -283,8 +270,7 @@ class AccountsActivity : ComponentActivity() {
 
                         val details = buildList {
                             addAll(resolution.notices)
-                            if (resolution.appToken.isBlank()) add("仍需完成用水登录，才能使用设备")
-                            if (resolution.mainToken.isBlank()) add("可补充积分登录，获得更多积分")
+                            if (resolution.appToken.isBlank()) add("仍需完成 App 账号登录，才能使用设备与积分")
                         }.distinct()
                         toastLong(
                             if (details.isEmpty()) "登录信息验证并保存成功"

@@ -8,15 +8,15 @@ import org.junit.Test
 
 class TaskUiStateFactoryTest {
     @Test
-    fun `统计可运行账号和双平台账号`() {
+    fun `只统计具备App登录凭据的可运行账号`() {
         val a = Account("账号A").apply { token = "token"; appToken = "app" }
         val b = Account("账号B").apply { token = "token" }
         val c = Account("账号C")
 
         val state = TaskUiStateFactory.from(listOf(a, b, c), false, 0, emptyList())
 
-        assertEquals(2, state.runnableAccounts)
-        assertEquals(1, state.dualPlatformAccounts)
+        assertEquals(1, state.runnableAccounts)
+        assertEquals(0, state.dualPlatformAccounts)
         assertTrue(state.canRun)
     }
 

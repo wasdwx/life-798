@@ -51,10 +51,8 @@ data class AccountCardState(
     val phone: String,
     val title: String,
     val current: Boolean,
-    val alipayToken: String,
     val appToken: String,
     val deviceSummary: String,
-    val alipayStatus: TokenValidity = TokenValidity.UNCHECKED,
     val appStatus: TokenValidity = TokenValidity.UNCHECKED
 )
 
@@ -94,11 +92,11 @@ fun AccountsScreen(
                     if (accounts.isEmpty()) {
                         Text("添加账户", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(
-                            "设备登录用于使用设备，积分登录可按需补充。",
+                            "登录官方 App 账号，即可用于接水、钱包和积分任务。",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
-                        Button(onClick = onSmsLogin, modifier = Modifier.fillMaxWidth()) { Text("短信登录 / 补充登录") }
+                        Button(onClick = onSmsLogin, modifier = Modifier.fillMaxWidth()) { Text("短信登录") }
                         FilledTonalButton(onClick = onAddToken, modifier = Modifier.fillMaxWidth()) { Text("手动添加登录信息") }
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -209,8 +207,7 @@ private fun AccountCard(
                     )
                 }
             }
-            AccountInfoRow("用水登录", if (account.appToken.isNotBlank()) account.appStatus.label else "未登录")
-            AccountInfoRow("积分登录", if (account.alipayToken.isNotBlank()) account.alipayStatus.label else "未登录")
+            AccountInfoRow("登录状态", if (account.appToken.isNotBlank()) account.appStatus.label else "未登录")
             AccountInfoRow("设备", account.deviceSummary)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { onSetCurrent(account.phone) }, enabled = !account.current, modifier = Modifier.weight(1f)) {
@@ -233,24 +230,15 @@ private fun AccountCard(
                     Text("${account.title} · ${account.phone}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Surface(shape = WaterShapeTokens.compact, color = MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AccountInfoRow("用水登录", if (account.appToken.isNotBlank()) account.appStatus.label else "未登录")
-                            Text("用于接水、钱包和 App 积分任务", style = MaterialTheme.typography.bodySmall)
+                            AccountInfoRow("登录状态", if (account.appToken.isNotBlank()) account.appStatus.label else "未登录")
+                            Text("用于接水、钱包和积分任务", style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(onClick = { showDetails = false; onRelogin(account.phone, true) }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (account.appToken.isBlank()) "登录用水账号" else "重新登录用水账号")
-                            }
-                        }
-                    }
-                    Surface(shape = WaterShapeTokens.compact, color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AccountInfoRow("积分登录", if (account.alipayToken.isNotBlank()) account.alipayStatus.label else "未登录")
-                            Text("可选，用于领取支付宝积分任务", style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(onClick = { showDetails = false; onRelogin(account.phone, false) }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (account.alipayToken.isBlank()) "登录积分账号" else "重新登录积分账号")
+                                Text(if (account.appToken.isBlank()) "登录账号" else "重新登录")
                             }
                         }
                     }
                     TextButton(
-                        enabled = account.alipayStatus != TokenValidity.CHECKING && account.appStatus != TokenValidity.CHECKING,
+                        enabled = account.appStatus != TokenValidity.CHECKING,
                         onClick = { onCheckLogin(account.phone) }, modifier = Modifier.fillMaxWidth()
                     ) { Text("检查登录状态") }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -261,12 +249,9 @@ private fun AccountCard(
                         Surface(shape = WaterShapeTokens.compact, color = MaterialTheme.colorScheme.surfaceVariant) {
                             Column(Modifier.fillMaxWidth().padding(8.dp)) {
                                 TextButton(enabled = account.appToken.isNotBlank(), onClick = { showDetails = false; onRevealToken(account.phone, true) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("复制用水登录信息")
+                                    Text("复制登录信息")
                                 }
-                                TextButton(enabled = account.alipayToken.isNotBlank(), onClick = { showDetails = false; onRevealToken(account.phone, false) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("复制积分登录信息")
-                                }
-                                TextButton(onClick = { showDetails = false; onSetAppToken(account.phone) }, modifier = Modifier.fillMaxWidth()) { Text("手动填写用水登录") }
+                                TextButton(onClick = { showDetails = false; onSetAppToken(account.phone) }, modifier = Modifier.fillMaxWidth()) { Text("手动填写登录信息") }
                             }
                         }
                     }

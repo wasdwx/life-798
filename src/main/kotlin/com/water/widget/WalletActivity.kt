@@ -661,9 +661,9 @@ internal fun WalletScreen(
                                     modifier = Modifier.padding(20.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Text("需要用水登录", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    Text("需要登录账号", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                     Text(
-                                        "钱包与充值使用用水登录信息，请先在账户管理中为当前账号完成用水登录。",
+                                        "请先在账户管理中登录当前账号，再查看钱包与充值。",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Button(onClick = onOpenAccounts) { Text("前往账户管理") }

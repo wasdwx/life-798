@@ -27,15 +27,19 @@ class TaskMissionPlannerTest {
             PlannedMission("A", "观看广告", 10, 2, TaskPlatform.MAIN),
             PlannedMission("B", "免费权益领取", 20, 1, TaskPlatform.MAIN),
             PlannedMission("C", "无积分", 0, 1, TaskPlatform.APP),
-            PlannedMission("D", "已完成", 30, 1, TaskPlatform.APP)
+            PlannedMission("D", "已完成", 30, 1, TaskPlatform.APP),
+            PlannedMission("1705776998", "观看视频，领取积分", 30, 5, TaskPlatform.APP),
+            PlannedMission("popsreen", "插屏广告", 10, 3, TaskPlatform.APP)
         )
 
         val work = TaskMissionPlanner.buildWork(missions, mapOf("A" to 1, "D" to 1))
 
-        assertEquals(1, work.size)
+        assertEquals(4, work.size)
         assertEquals("A", work[0].refId)
         assertEquals(1, work[0].total)
         assertEquals(TaskPlatform.MAIN, work[0].platform)
+        assertTrue(work.drop(1).all { it.refId == "popsreen" })
+        assertTrue(work.none { it.refId == "1705776998" })
     }
 
     @Test

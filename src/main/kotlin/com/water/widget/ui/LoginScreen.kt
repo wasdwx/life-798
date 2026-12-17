@@ -209,29 +209,9 @@ private fun LoginHero(
             Text("登录账户", modifier = Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         }
         Text(
-            "先完成用水登录，即可接水和使用钱包；积分登录可稍后添加。",
+            "使用官方 App 通道短信登录，一次登录即可用于接水、钱包和积分任务。",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            LoginPlatform.entries.forEach { item ->
-                if (item == state.platform) {
-                    Button(
-                        onClick = { onPlatformChange(item) },
-                        enabled = !loading,
-                        modifier = Modifier.weight(1f),
-                        shape = WaterShapeTokens.compact
-                    ) { Text(item.title) }
-                } else {
-                    FilledTonalButton(
-                        onClick = { onPlatformChange(item) },
-                        enabled = !loading,
-                        modifier = Modifier.weight(1f),
-                        shape = WaterShapeTokens.compact
-                    ) { Text(item.title) }
-                }
-            }
-        }
     }
 }
 

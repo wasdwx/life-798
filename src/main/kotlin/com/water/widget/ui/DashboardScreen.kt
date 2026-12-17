@@ -1,5 +1,6 @@
 package com.water.widget.ui
 
+import android.os.Build
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
@@ -173,9 +174,13 @@ fun DashboardScreen(
     val taskScrollState = rememberScrollState()
     val mineScrollState = rememberScrollState()
     val mineOverscrollEffect = rememberOverscrollEffect()
-    val blurBackdrop = rememberLayerBackdrop {
-        drawRect(colors.background)
-        drawContent()
+    val blurBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        rememberLayerBackdrop {
+            drawRect(colors.background)
+            drawContent()
+        }
+    } else {
+        null
     }
     val pageTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 28.dp
     val bottomContentPadding = 92.dp +
@@ -191,7 +196,7 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .overscroll(mineOverscrollEffect)
-                .layerBackdrop(blurBackdrop)
+                .then(if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier)
         ) { page ->
             when (DashboardTab.entries[page]) {
                 DashboardTab.CONTROL -> {
@@ -724,8 +729,8 @@ private fun DeviceListItem(
 @Composable
 private fun ConfigurationNotice(state: DashboardSummaryUiState) {
     val (title, detail) = when {
-        !state.hasAccount -> "尚未登录账号" to "登录账号后，完成用水登录即可同步设备并使用出水控制。"
-        !state.hasAppToken -> "尚未完成用水登录" to "使用同一手机号再次短信登录并选择“用水登录”，完成后即可使用设备。"
+        !state.hasAccount -> "尚未登录账号" to "登录后即可同步设备、接水并运行积分任务。"
+        !state.hasAppToken -> "需要重新登录" to "请重新短信登录该账号，完成后即可使用设备与积分。"
         else -> "暂无设备" to "点击右上角加号添加设备。"
     }
     Surface(shape = WaterShapeTokens.compact, color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -765,7 +770,7 @@ private fun MineTab(
     InfoCard(title = state.accountTitle, subtitle = state.accountSubtitle) {
         StatusRow("账号数量", "${state.accountCount}")
         StatusRow("可用额度", state.scoreTitle)
-        StatusRow("用水登录（必需）", state.appLoginStatusText)
+        StatusRow("登录状态", state.appLoginStatusText)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(onClick = onLogin, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("登录") }
@@ -777,7 +782,9 @@ private fun MineTab(
         SettingsRow(Icons.Default.CheckCircle, "积分与消费记录", "查看积分收支和接水花费", onScores)
         HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         SettingsRow(Icons.Default.AccountBalanceWallet, "钱包与充值",
-            if (state.hasAppToken) "查看余额、充值与积分兑换" else "需要用水登录", onWallet)
+            if (state.hasAppToken) "查看余额、充值与积分兑换" else "请先登录账号", onWallet)
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        UseScoreSettingsRow(accountIdentity = state.accountTitle, hasAppToken = state.hasAppToken)
     }
     SettingsGroup("自动任务") {
         SettingsSwitchRow(
@@ -987,24 +994,30 @@ private fun BottomTabs(
     selectedTab: DashboardTab,
     pagerState: PagerState,
     onSelect: (DashboardTab) -> Unit,
-    backdrop: LayerBackdrop,
+    backdrop: LayerBackdrop?,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .textureBlur(
-                backdrop = backdrop,
-                shape = RectangleShape,
-                blurRadius = 44f,
-                colors = BlurColors(
-                    blendColors = listOf(BlendColorEntry(colors.surface.copy(alpha = 0.64f)))
-                )
+            .then(
+                if (backdrop != null) {
+                    Modifier.textureBlur(
+                        backdrop = backdrop,
+                        shape = RectangleShape,
+                        blurRadius = 44f,
+                        colors = BlurColors(
+                            blendColors = listOf(BlendColorEntry(colors.surface.copy(alpha = 0.64f)))
+                        )
+                    )
+                } else {
+                    Modifier
+                }
             )
             .windowInsetsPadding(WindowInsets.navigationBars),
         shape = RectangleShape,
-        color = Color.Transparent,
+        color = if (backdrop != null) Color.Transparent else colors.surface.copy(alpha = 0.94f),
         contentColor = colors.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp

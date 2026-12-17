@@ -81,4 +81,19 @@ class TaskLogFormatterTest {
             logs
         )
     }
+
+    @Test
+    fun recheckMessagesStayUnderTheirAccount() {
+        val messages = listOf(
+            "复查发现仍有 2 次任务未完成，继续第 2 轮执行",
+            "复查确认今日任务已全部完成"
+        )
+        val logs = messages.fold(emptyList<String>()) { lines, message ->
+            TaskLogFormatter.append(lines, "  [测试账号] $message")
+        }
+        assertEquals(
+            listOf(TaskLogGroup("测试账号", messages.asReversed())),
+            TaskLogFormatter.groupByAccount(logs)
+        )
+    }
 }

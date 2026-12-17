@@ -9,13 +9,17 @@ class TaskProtocolTest {
     @Test fun requestIdentityAndBodiesFollowTheTaskPlatform() {
         val app = Account("test").apply { appToken = "app-token" }
         assertEquals(TaskPlatform.APP, TaskProtocol.preferredPlatform(app))
+        assertEquals(TaskPlatform.APP, TaskProtocol.preferredReadPlatform(app))
         assertEquals("app-token", TaskProtocol.token(app, TaskPlatform.APP))
         assertEquals("1,1", TaskProtocol.appType(TaskPlatform.APP))
-        assertEquals("3.1.9", TaskProtocol.version(TaskPlatform.APP))
+        assertEquals(OfficialProtocol.APP, TaskProtocol.version(TaskPlatform.APP))
         app.token = "main-token"
-        assertEquals(TaskPlatform.MAIN, TaskProtocol.preferredPlatform(app))
+        assertEquals(TaskPlatform.APP, TaskProtocol.preferredPlatform(app))
+        assertEquals(TaskPlatform.APP, TaskProtocol.preferredReadPlatform(app))
         assertEquals("1,5", TaskProtocol.appType(TaskPlatform.MAIN))
-        assertEquals("2.0.178", TaskProtocol.version(TaskPlatform.MAIN))
+        assertEquals(OfficialProtocol.MINI_TASK, TaskProtocol.version(TaskPlatform.MAIN))
+        val mainOnly = Account("main-only").apply { token = "main-token" }
+        assertEquals(TaskPlatform.APP, TaskProtocol.preferredReadPlatform(mainOnly))
 
         val appBody = TaskProtocol.missionBody("mission", 7, TaskPlatform.APP)
         assertEquals(101, appBody.getInt("type"))
@@ -63,5 +67,24 @@ class TaskProtocolTest {
         assertTrue(message.contains("code=-1"))
         assertFalse(message.contains("sensitive-token"))
         assertEquals("HTTP 503", TaskProtocol.failure(null, "HTTP 503", "token"))
+    }
+
+    @Test fun versionBlockedAndLimitErrorsSkipRemainingRounds() {
+        val lowVersion = JSONObject().put("code", -1).put("msg", "版本过低，请更新APP版本")
+        assertTrue(TaskProtocol.isVersionBlockedFailure(lowVersion))
+        assertTrue(TaskProtocol.shouldSkipRemainingRounds(lowVersion))
+
+        val reachedLimit = JSONObject().put("code", -1).put("msg", "今日已达上限")
+        assertFalse(TaskProtocol.isVersionBlockedFailure(reachedLimit))
+        assertTrue(TaskProtocol.shouldSkipRemainingRounds(reachedLimit))
+
+        val transientSign = JSONObject().put("code", -1).put("msg", "验签失败")
+        assertFalse(TaskProtocol.isVersionBlockedFailure(transientSign))
+        assertFalse(TaskProtocol.shouldSkipRemainingRounds(transientSign))
+
+        val ok = JSONObject().put("code", 0).put("msg", "版本过低")
+        assertFalse(TaskProtocol.isVersionBlockedFailure(ok))
+        assertFalse(TaskProtocol.shouldSkipRemainingRounds(ok))
+        assertFalse(TaskProtocol.shouldSkipRemainingRounds(null))
     }
 }

@@ -27,11 +27,11 @@ public class IlifeApi {
     static final String GATEWAY = BuildConfig.API_GATEWAY;
     static final String CID = BuildConfig.API_CID;
     private static final String SIGN_SALT = BuildConfig.SIGN_SALT;
-    private static final String UA = "Android_ilife798_3.1.9";
+    private static final String UA = OfficialProtocol.APP_UA;
     /** App 端（ApplicationType 1,1）版本号；服务端按此头判断客户端版本，缺失或不匹配时接水会提示"请升级最新版APP"。 */
-    private static final String VERSION_CODE = "3.1.9";
+    private static final String VERSION_CODE = OfficialProtocol.APP;
     /** 小程序端（ApplicationType 1,5）设备控制接口使用的版本号；与 App 端混用会被服务端判定为版本过旧。 */
-    private static final String MINI_VERSION_CODE = "2.0.83";
+    private static final String MINI_VERSION_CODE = OfficialProtocol.MINI_LOGIN;
     private static volatile long appClockOffsetMillis;
     private static final String DEVICE_LOGIN_REJECTED_MESSAGE =
             "设备登录信息未被接受，请检查是否填反或重新完成设备登录";
@@ -88,6 +88,7 @@ public class IlifeApi {
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(15000);
                 InputStream is = c.getInputStream();
+                updateAppClockOffset(c.getDate());
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[4096];
                 int n;
@@ -108,7 +109,7 @@ public class IlifeApi {
 
     /**
      * 发送短信验证码。
-     * 身份必须与随后的登录请求一致：App 端（1,1）用 3.1.9，小程序端（1,5）用 2.0.83，
+     * 身份必须与随后的登录请求一致：App 端（1,1）用 3.1.11，小程序端（1,5）用 2.0.83，
      * 否则服务端会把两个身份的验证码会话当成不同的客户端。
      */
     public static void sendSms(final String phone, final String graphCode, final String s,
@@ -137,23 +138,27 @@ public class IlifeApi {
 
     /**
      * 登录。
-     * @param asApp true=用设备控制方式登录（ApplicationType=1,1）
-     *              false=用账户服务方式登录（ApplicationType=1,5）
+     * @param asApp true=用 App 通道登录（ApplicationType=1,1，3.1.11 OctSignature 签名）
+     *              false=用小程序通道登录（ApplicationType=1,5，保留供协议对照）
      */
     public static void login(final String phone, final String smsCode,
                              final boolean asApp, final JsonCallback cb) {
-        JSONObject body = new JSONObject();
-        try {
-            body.put("openCode", "");
-            body.put("authCode", smsCode);
-            body.put("un", phone);
-            body.put("cid", CID);
-        } catch (Exception ignored) {}
-        final String appType = asApp ? "1,1" : "1,5";
         new Thread(() -> {
             try {
-                String resp = httpRawApp("POST", GATEWAY + "/acc/login",
-                        body.toString(), null, appType);
+                JSONObject body = new JSONObject();
+                body.put("authCode", smsCode);
+                body.put("un", phone);
+                String url = GATEWAY + "/acc/login";
+                if (asApp) {
+                    long serverTime = System.currentTimeMillis() + appClockOffsetMillis;
+                    url += "?sign=" + enc(ProtocolSign.login(phone, smsCode, serverTime));
+                } else {
+                    body.put("openCode", "");
+                    body.put("cid", CID);
+                }
+                final String appType = asApp ? "1,1" : "1,5";
+                final String versionCode = asApp ? OfficialProtocol.APP : OfficialProtocol.MINI_LOGIN;
+                String resp = httpRawApp("POST", url, body.toString(), null, appType, versionCode);
                 cb.onResult(new JSONObject(resp), null);
             } catch (Exception e) {
                 cb.onResult(null, e.getMessage());
@@ -196,9 +201,9 @@ public class IlifeApi {
         get(ctx, "/acc/score/score-lst?page=0&size=200&hasCount=1", cb);
     }
 
-    /** 用指定 token 获取账户信息（uid/eid/手机号）。 */
+    /** 用指定 token 获取账户信息（uid/eid/手机号），默认走 App 通道。 */
     public static void viewInfoWithToken(final String token, final JsonCallback cb) {
-        viewInfoWithToken(token, "1,5", VERSION_CODE, cb);
+        viewInfoWithToken(token, "1,1", OfficialProtocol.APP, cb);
     }
 
     /**
@@ -263,11 +268,23 @@ public class IlifeApi {
         }).start();
     }
 
-    /** 用指定 token 获取积分明细。 */
+    /** 用指定 token 获取积分明细。未说明通道时保持小程序请求头。 */
     public static void scoreLstWithToken(final String token, final JsonCallback cb) {
+        scoreLstWithToken(token, false, cb);
+    }
+
+    /** useApp 为 true 时跟随 App 通道，避免把 App token 固定发成 1,5。 */
+    public static void scoreLstWithToken(final String token, final boolean useApp, final JsonCallback cb) {
         new Thread(() -> {
             try {
-                String body = httpRaw("GET", GATEWAY + "/acc/score/score-lst?page=0&size=200&hasCount=1", null, token);
+                String body = httpRawApp(
+                        "GET",
+                        GATEWAY + "/acc/score/score-lst?page=0&size=200&hasCount=1",
+                        null,
+                        token,
+                        useApp ? "1,1" : "1,5",
+                        useApp ? OfficialProtocol.APP : OfficialProtocol.MINI_TASK
+                );
                 cb.onResult(new JSONObject(body), null);
             } catch (Exception e) {
                 cb.onResult(null, e.getMessage());
@@ -379,10 +396,8 @@ public class IlifeApi {
                                           final TaskPlatform platform, final JsonCallback cb) {
         new Thread(() -> {
             try {
-                String effectiveUid = uid;
-                if (effectiveUid == null || effectiveUid.isEmpty()) {
-                    effectiveUid = fetchUidSync(token);
-                }
+                boolean app = platform == TaskPlatform.APP;
+                String effectiveUid = ensureUidAndClock(token, uid, app);
                 String resp = sendScore(token, effectiveUid, adId,
                         TaskProtocol.missionBody(adId, score, platform), platform);
                 cb.onResult(new JSONObject(resp), null);
@@ -399,10 +414,8 @@ public class IlifeApi {
                                        final JsonCallback cb) {
         new Thread(() -> {
             try {
-                String effectiveUid = uid;
-                if (effectiveUid == null || effectiveUid.isEmpty()) {
-                    effectiveUid = fetchUidSync(token);
-                }
+                boolean app = platform == TaskPlatform.APP;
+                String effectiveUid = ensureUidAndClock(token, uid, app);
                 String resp = sendScore(token, effectiveUid, signAdId,
                         TaskProtocol.signInBody(signAdId, weekDay, baseScore, platform), platform);
                 cb.onResult(new JSONObject(resp), null);
@@ -415,20 +428,39 @@ public class IlifeApi {
     private static String sendScore(String token, String uid, String adId, JSONObject body,
                                     TaskPlatform platform) throws Exception {
         boolean app = platform == TaskPlatform.APP;
-        String salt = app ? SIGN_SALT : BuildConfig.MINI_SIGN_SALT;
-        if (salt.isEmpty()) throw new IllegalStateException(app ? "未配置 SIGN_SALT" : "未配置 MINI_SIGN_SALT");
-        if (uid == null || uid.isEmpty()) throw new IllegalStateException("无法获取账户 UID，请重新登录");
-        String signature = Signer.signAt(adId, token, uid, salt,
-                System.currentTimeMillis() + (app ? appClockOffsetMillis : 0));
+        if (uid == null || uid.length() < 8) {
+            throw new IllegalStateException("无法获取账户 UID，请重新登录");
+        }
+        final String signature;
+        if (app) {
+            signature = ProtocolSign.score(adId, token, uid,
+                    System.currentTimeMillis() + appClockOffsetMillis);
+        } else {
+            String salt = BuildConfig.MINI_SIGN_SALT;
+            if (salt.isEmpty()) throw new IllegalStateException("未配置 MINI_SIGN_SALT");
+            signature = Signer.signAt(adId, token, uid, salt, System.currentTimeMillis());
+        }
         if (signature.isEmpty()) throw new IllegalStateException("任务签名生成失败");
-        return httpRawApp("POST", GATEWAY + "/acc/score/score-send?sign=" + signature + (app ? "&s=1" : ""),
+        return httpRawApp("POST", GATEWAY + "/acc/score/score-send?sign=" + enc(signature) + (app ? "&s=1" : ""),
                 body.toString(), token, TaskProtocol.appType(platform), TaskProtocol.version(platform));
     }
 
+    /** 补全 uid，并在 App 通道尚未校准过服务端时钟时顺手完成校准。 */
+    private static String ensureUidAndClock(String token, String uid, boolean useApp) {
+        String effectiveUid = uid == null ? "" : uid;
+        if (effectiveUid.length() >= 8 && (!useApp || appClockOffsetMillis != 0L)) {
+            return effectiveUid;
+        }
+        String fetched = fetchUidSync(token, useApp);
+        return effectiveUid.length() >= 8 ? effectiveUid : fetched;
+    }
+
     /** 同步获取 uid（从 view-info）。 */
-    private static String fetchUidSync(String token) {
+    private static String fetchUidSync(String token, boolean useApp) {
         try {
-            String resp = httpRaw("GET", GATEWAY + "/acc/view-info", null, token);
+            String resp = useApp
+                    ? httpRawApp("GET", GATEWAY + "/acc/view-info", null, token, "1,1", OfficialProtocol.APP)
+                    : httpRaw("GET", GATEWAY + "/acc/view-info", null, token);
             JSONObject json = new JSONObject(resp);
             if (json.optInt("code", -999) == 0) {
                 JSONObject data = json.optJSONObject("data");
@@ -438,12 +470,16 @@ public class IlifeApi {
         return "";
     }
 
-    // ====== 设备 ======
+    // ====== 设备与账号偏好 ======
 
     public static void master(Context ctx, final JsonCallback cb) {
         Account acc = AccountStore.getCurrent(ctx);
         boolean useApp = acc != null && acc.hasAppToken();
         String token = acc == null ? "" : (useApp ? acc.appToken : acc.token);
+        masterWithToken(token, useApp, cb);
+    }
+
+    public static void masterWithToken(final String token, final boolean useApp, final JsonCallback cb) {
         String appType = useApp ? "1,1" : "1,5";
         new Thread(() -> {
             try {
@@ -455,50 +491,44 @@ public class IlifeApi {
         }).start();
     }
 
-    public static void devStart(Context ctx, final String did, final TextCallback cb) {
+    /**
+     * 设置服务端账号的「使用积分」偏好（POST /acc/upt {useScore:0|1}）。
+     * 服务端在结算时据此决定是否优先抵扣积分，与 dev/start 的 ptype 无关。
+     */
+    public static void setUseScore(final String appToken, final boolean enabled, final JsonCallback cb) {
         new Thread(() -> {
-            Account acc = AccountStore.getCurrent(ctx);
-            if (acc == null || (!acc.hasToken() && !acc.hasAppToken())) {
-                cb.onResult(null, "未登录");
+            if (appToken == null || appToken.isEmpty()) {
+                cb.onResult(null, "需要用水登录信息，请先完成用水登录");
                 return;
             }
-            // 设备控制需要使用设备控制登录信息（ApplicationType=1,1）。
-            // 账户服务登录信息（1,5）无法用于设备控制。
-            boolean useApp = acc.hasAppToken();
-            String token = useApp ? acc.appToken : acc.token;
-            String appType = useApp ? "1,1" : "1,5";
-            String url = GATEWAY + "/dev/start?did=" + enc(did)
-                    + "&upgrade=true&ptype=91&rcp=false&cnt=1";
             try {
-                String body = httpRawApp("GET", url, null, token, appType);
-                JSONObject json = new JSONObject(body);
-                int code = json.optInt("code", -999);
-                String msg = json.optString("msg", "");
-                if (code == 0) {
-                    cb.onResult("成功 ✓", null);
-                } else if (code == -99) {
-                    cb.onResult(null, "TOKEN_EXPIRED");
-                } else if (code == -21) {
-                    cb.onResult(null, useApp ? DEVICE_LOGIN_REJECTED_MESSAGE : "需要设备控制登录信息，请先在账户中添加");
-                } else if (code == -88) {
-                    cb.onResult(null, "未签约代扣协议，请在服务端完成签约后再使用");
-                } else if (code == -87) {
-                    cb.onResult(null, "签约已过期，请重新签约");
-                } else if (code == -52) {
-                    cb.onResult(null, "账户欠费，请充值后使用");
-                } else if (code == -20) {
-                    cb.onResult(null, "未绑定一卡通账号，请先完成账户绑定");
-                } else if (code == -19) {
-                    cb.onResult(null, "设备准备中，请稍后");
-                } else if (code == -82) {
-                    cb.onResult(null, "需要支付");
-                } else {
-                    cb.onResult(null, msg.isEmpty() ? "code=" + code : msg);
-                }
+                JSONObject body = new JSONObject();
+                body.put("useScore", enabled ? 1 : 0);
+                String response = httpRawApp("POST", GATEWAY + "/acc/upt", body.toString(),
+                        appToken, "1,1", OfficialProtocol.APP);
+                cb.onResult(new JSONObject(response), null);
             } catch (Exception e) {
                 cb.onResult(null, e.getMessage());
             }
         }).start();
+    }
+
+    /** 读取服务端账号主数据（原始 master 响应），供 UseScoreSync 解析 data.account.useScore。 */
+    public static void readUseScore(final String appToken, final JsonCallback cb) {
+        masterWithToken(appToken, true, cb);
+    }
+
+    public static void devStart(Context ctx, final String did, final TextCallback cb) {
+        Account acc = AccountStore.getCurrent(ctx);
+        if (acc == null || (!acc.hasToken() && !acc.hasAppToken())) {
+            cb.onResult(null, "未登录");
+            return;
+        }
+        if (!acc.hasAppToken()) {
+            cb.onResult(null, "需要设备控制登录信息，请先在账户中添加");
+            return;
+        }
+        devStartWithToken(acc.appToken, acc.uid, did, cb);
     }
 
     /**
@@ -509,38 +539,83 @@ public class IlifeApi {
             final String did,
             final TextCallback cb
     ) {
+        devStartWithToken(appToken, "", did, cb);
+    }
+
+    /** uid 为空时先读取账号信息，再用校准后的服务端时间签名。 */
+    public static void devStartWithToken(
+            final String appToken,
+            final String uid,
+            final String did,
+            final TextCallback cb
+    ) {
         new Thread(() -> {
             if (appToken == null || appToken.isEmpty()) {
                 cb.onResult(null, "需要设备控制登录信息，请先在账户中添加");
                 return;
             }
-            String url = GATEWAY + "/dev/start?did=" + enc(did)
-                    + "&upgrade=true&ptype=91&rcp=false&cnt=1";
             try {
-                String body = httpRawApp("GET", url, null, appToken, "1,1");
-                JSONObject json = new JSONObject(body);
-                int code = json.optInt("code", -999);
-                String msg = json.optString("msg", "");
-                if (code == 0) {
-                    cb.onResult("成功 ✓", null);
-                } else if (code == -99) {
-                    cb.onResult(null, "TOKEN_EXPIRED");
-                } else if (code == -21) {
-                    cb.onResult(null, DEVICE_LOGIN_REJECTED_MESSAGE);
-                } else if (code == -88) {
-                    cb.onResult(null, "未签约代扣协议，请在服务端完成签约后再使用");
-                } else if (code == -87) {
-                    cb.onResult(null, "签约已过期，请重新签约");
-                } else if (code == -52) {
-                    cb.onResult(null, "账户欠费，请充值后使用");
-                } else if (code == -20) {
-                    cb.onResult(null, "未绑定一卡通账号，请先完成账户绑定");
-                } else if (code == -19) {
-                    cb.onResult(null, "设备准备中，请稍后");
-                } else if (code == -82) {
-                    cb.onResult(null, "需要支付");
+                JSONObject json = executeDeviceCommand(appToken, uid, did, true);
+                deliverDevStartResult(json, cb);
+            } catch (Exception e) {
+                cb.onResult(null, e.getMessage());
+            }
+        }).start();
+    }
+
+    private static void deliverDevStartResult(JSONObject json, TextCallback cb) {
+        int code = json.optInt("code", -999);
+        String msg = json.optString("msg", "");
+        if (code == 0) {
+            cb.onResult("成功 ✓", null);
+        } else if (code == -99) {
+            cb.onResult(null, "TOKEN_EXPIRED");
+        } else if (code == -21) {
+            cb.onResult(null, DEVICE_LOGIN_REJECTED_MESSAGE);
+        } else if (code == -88) {
+            cb.onResult(null, "未签约代扣协议，请在服务端完成签约后再使用");
+        } else if (code == -87) {
+            cb.onResult(null, "签约已过期，请重新签约");
+        } else if (code == -52) {
+            cb.onResult(null, "账户欠费，请充值后使用");
+        } else if (code == -20) {
+            cb.onResult(null, "未绑定一卡通账号，请先完成账户绑定");
+        } else if (code == -19) {
+            cb.onResult(null, "设备准备中，请稍后");
+        } else if (code == -82) {
+            cb.onResult(null, "需要支付");
+        } else {
+            cb.onResult(null, msg.isEmpty() ? "code=" + code : msg);
+        }
+    }
+
+    /** 结束出水。 */
+    public static void devEnd(Context ctx, final String did, final TextCallback cb) {
+        Account acc = AccountStore.getCurrent(ctx);
+        if (acc == null || !acc.hasAppToken()) {
+            cb.onResult(null, "请先完成设备登录");
+            return;
+        }
+        devEndWithToken(acc.appToken, acc.uid, did, cb);
+    }
+
+    /** Only the service's frozen session token may stop that device. Never retry a control request. */
+    public static void devEndWithToken(final String appToken, final String did, final TextCallback cb) {
+        devEndWithToken(appToken, "", did, cb);
+    }
+
+    public static void devEndWithToken(final String appToken, final String uid, final String did, final TextCallback cb) {
+        new Thread(() -> {
+            if (appToken == null || appToken.isEmpty()) {
+                cb.onResult(null, "需要设备控制登录信息，请先在账户中添加");
+                return;
+            }
+            try {
+                JSONObject json = executeDeviceCommand(appToken, uid, did, false);
+                if (json.optInt("code", -999) == 0) {
+                    cb.onResult("设备已停止", null);
                 } else {
-                    cb.onResult(null, msg.isEmpty() ? "code=" + code : msg);
+                    cb.onResult(null, TaskProtocol.INSTANCE.failure(json, null, appToken));
                 }
             } catch (Exception e) {
                 cb.onResult(null, e.getMessage());
@@ -548,29 +623,64 @@ public class IlifeApi {
         }).start();
     }
 
-    /** 结束出水。 */
-    public static void devEnd(Context ctx, final String did, final TextCallback cb) {
+    private static JSONObject executeDeviceCommand(String token, String uid, String did, boolean start)
+            throws Exception {
+        String effectiveUid = uid == null ? "" : uid;
+        if (effectiveUid.length() < 8 || appClockOffsetMillis == 0L) {
+            JSONObject info = new JSONObject(httpRawApp("GET", GATEWAY + "/acc/view-info",
+                    null, token, "1,1", OfficialProtocol.APP));
+            if (info.optInt("code", -999) != 0) {
+                return info;
+            }
+            if (effectiveUid.length() < 8) {
+                JSONObject data = info.optJSONObject("data");
+                effectiveUid = data != null ? data.optString("id", "") : "";
+            }
+        }
+        if (effectiveUid.length() < 8) {
+            throw new java.io.IOException("无法签名：缺少账号标识，请重新完成用水登录");
+        }
+        java.util.LinkedHashMap<String, String> query = new java.util.LinkedHashMap<>();
+        query.put("did", did);
+        if (start) {
+            query.put("upgrade", "true");
+            query.put("ptype", "91");
+            query.put("rcp", "false");
+            query.put("cnt", "1");
+        } else {
+            query.put("rcp", "false");
+        }
+        long serverTime = System.currentTimeMillis() + appClockOffsetMillis;
+        String endpoint = start ? ProtocolSign.START : ProtocolSign.END;
+        String sign = ProtocolSign.device(query, token, effectiveUid, endpoint, serverTime);
+        if (sign == null) {
+            throw new java.io.IOException("无法签名：缺少服务端时间或登录信息");
+        }
+        StringBuilder url = new StringBuilder(GATEWAY).append(start ? "/dev/start" : "/dev/end").append('?');
+        boolean first = true;
+        for (java.util.Map.Entry<String, String> entry : query.entrySet()) {
+            if (!first) url.append('&');
+            first = false;
+            url.append(entry.getKey()).append('=').append(enc(entry.getValue()));
+        }
+        url.append("&sign=").append(enc(sign));
+        return new JSONObject(httpRawApp("GET", url.toString(), null, token, "1,1", OfficialProtocol.APP));
+    }
+
+    /**
+     * 查询设备实时状态（App 通道）。用于在运行中确认设备侧退出/待机。
+     * GET /ui/app/dev/status?did=&more=false
+     */
+    public static void deviceStatus(final String appToken, final String did, final JsonCallback cb) {
         new Thread(() -> {
-            Account acc = AccountStore.getCurrent(ctx);
-            if (acc == null || (!acc.hasToken() && !acc.hasAppToken())) {
-                cb.onResult(null, "未登录");
+            if (appToken == null || appToken.isEmpty()) {
+                cb.onResult(null, "需要设备控制登录信息，请先在账户中添加");
                 return;
             }
-            boolean useApp = acc.hasAppToken();
-            String token = useApp ? acc.appToken : acc.token;
-            String appType = useApp ? "1,1" : "1,5";
-            String url = GATEWAY + "/dev/end?did=" + enc(did);
             try {
-                String body = httpRawApp("GET", url, null, token, appType);
-                JSONObject json = new JSONObject(body);
-                int code = json.optInt("code", -999);
-                if (code == 0) {
-                    cb.onResult("已停止 ✓", null);
-                } else if (code == -99) {
-                    cb.onResult(null, "TOKEN_EXPIRED");
-                } else {
-                    cb.onResult(null, "code=" + code);
-                }
+                String url = GATEWAY + "/ui/app/dev/status?did=" + enc(did) + "&more=false";
+                String body = httpRawApp("GET", url, null, appToken, "1,1", OfficialProtocol.APP);
+                cb.onResult(new JSONObject(body), null);
             } catch (Exception e) {
                 cb.onResult(null, e.getMessage());
             }
@@ -610,15 +720,6 @@ public class IlifeApi {
     }
 
     // ====== 通用请求 ======
-
-    /** Only the service's frozen session token may stop that device. Never retry a control request. */
-    public static void devEndWithToken(final String appToken, final String did, final TextCallback cb) {
-        requestApp("GET", "/dev/end?did=" + enc(did) + "&rcp=false", null, appToken, (json, err) -> {
-            if (json == null) cb.onResult(null, err);
-            else if (json.optInt("code", -999) == 0) cb.onResult("设备已停止", null);
-            else cb.onResult(null, TaskProtocol.INSTANCE.failure(json, err, appToken));
-        });
-    }
 
     private static void get(Context ctx, final String path, final JsonCallback cb) {
         new Thread(() -> {
@@ -745,7 +846,7 @@ public class IlifeApi {
             c.setRequestMethod(method);
             c.setConnectTimeout(15000);
             c.setReadTimeout(15000);
-            c.setRequestProperty("User-Agent", "1,5".equals(appType) && "2.0.178".equals(versionCode)
+            c.setRequestProperty("User-Agent", "1,5".equals(appType) && OfficialProtocol.MINI_TASK.equals(versionCode)
                     ? "WaterWidget/" + BuildConfig.VERSION_NAME + " (Android)" : UA);
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("ApplicationType", appType);
@@ -762,10 +863,8 @@ public class IlifeApi {
                 os.close();
             }
             int http = c.getResponseCode();
-            if ("1,1".equals(appType) && "3.1.9".equals(versionCode) && c.getDate() > 0) {
-                long offset = c.getDate() - System.currentTimeMillis();
-                // Reject implausible intermediaries' dates instead of poisoning every subsequent signature.
-                if (Math.abs(offset) <= 24 * 60 * 60_000L) appClockOffsetMillis = offset;
+            if ("1,1".equals(appType) && OfficialProtocol.APP.equals(versionCode)) {
+                updateAppClockOffset(c.getDate());
             }
             if (http == 401) {
                 String expired = new JSONObject().put("code", -99).put("msg", "登录已过期（HTTP 401）").toString();
@@ -811,6 +910,13 @@ public class IlifeApi {
                     requestBody, http, response, startedAt);
         } catch (Throwable ignored) {
         }
+    }
+
+    private static void updateAppClockOffset(long serverDateMillis) {
+        if (serverDateMillis <= 0L) return;
+        long offset = serverDateMillis - System.currentTimeMillis();
+        // Reject implausible intermediaries' dates instead of poisoning every subsequent signature.
+        if (Math.abs(offset) <= 24 * 60 * 60_000L) appClockOffsetMillis = offset;
     }
 
     private static String enc(String s) {

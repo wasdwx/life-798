@@ -65,7 +65,7 @@ object DashboardUiStateFactory {
         if (account == null) {
             return DashboardSummaryUiState(
                 accountTitle = "未登录",
-                accountSubtitle = "完成设备登录后即可使用设备",
+                accountSubtitle = "登录账号后即可使用设备与积分",
                 scoreTitle = "--",
                 scoreSubtitle = "登录后查看积分与钱包",
                 hasAccount = false,
@@ -118,28 +118,17 @@ object DashboardUiStateFactory {
     private fun isChecked(status: TokenValidity): Boolean =
         status != TokenValidity.UNCHECKED && status != TokenValidity.CHECKING
 
-    /**
-     * 账号副标题。两端都还没检测过时保持历史文案（"设备与积分登录均已完成"等），
-     * 一旦账户页检测出结果，再换成"设备登录有效 · 积分登录需重新验证"这种精确说法。
-     */
+    /** 账号副标题：已统一为单一 App 账号登录。 */
+    @Suppress("UNUSED_PARAMETER")
     private fun loginSummary(
         account: Account,
         appStatus: TokenValidity,
         alipayStatus: TokenValidity
     ): String {
         val hasApp = account.hasAppToken()
-        val hasAlipay = account.hasToken()
-        val checked = (hasApp && isChecked(appStatus)) || (hasAlipay && isChecked(alipayStatus))
-        if (!checked) {
-            return when {
-                hasAlipay && hasApp -> "设备与积分登录均已完成"
-                hasAlipay -> "积分登录已完成 · 设备登录未完成"
-                hasApp -> "设备登录已完成 · 可补充积分登录"
-                else -> "两项登录均未完成"
-            }
-        }
-        return "设备登录" + loginState(hasApp, appStatus) +
-            " · 积分登录" + loginState(hasAlipay, alipayStatus)
+        if (!hasApp) return "未登录"
+        if (!isChecked(appStatus)) return "已登录"
+        return "登录" + appStatus.label
     }
 
     private fun usageFrom(

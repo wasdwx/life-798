@@ -3,6 +3,7 @@ package com.water.widget.ui
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
@@ -130,7 +131,9 @@ internal fun AutoTaskSettingsDialog(onDismiss: () -> Unit) {
         DialogSwitchRow("启用自动任务", "到点自动运行积分任务", enabled) { value ->
             AutoTasks.configure(context, value, minute)
             enabled = value
-            if (value && !notificationsAllowed) requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            if (value && !notificationsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +164,7 @@ internal fun AutoTaskSettingsDialog(onDismiss: () -> Unit) {
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
                 )
             }) { Text("允许后台运行") }
-            if (!notificationsAllowed) TextButton(onClick = {
+            if (!notificationsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) TextButton(onClick = {
                 requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }) { Text("允许任务通知") }
         }
