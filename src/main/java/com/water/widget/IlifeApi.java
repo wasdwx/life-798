@@ -688,25 +688,65 @@ public class IlifeApi {
     }
 
     /**
-     * 取消账户收藏设备。acc 由调用方在发起时冻结，
+     * 按设备编号查询设备详情（读取官方设备名称、所属单位与位置等），走 App 通道且无需签名。
+     */
+    public static void deviceDetailWithToken(final String appToken, final String did,
+                                             final JsonCallback cb) {
+        new Thread(() -> {
+            if (appToken == null || appToken.isEmpty()) {
+                cb.onResult(null, "未登录");
+                return;
+            }
+            if (did == null || did.trim().isEmpty()) {
+                cb.onResult(null, "设备编号为空");
+                return;
+            }
+            try {
+                String url = GATEWAY + "/ui/app/dev/home/1?did=" + enc(did.trim()) + "&apply=6";
+                String body = httpRawApp("GET", url, null, appToken, "1,1", OfficialProtocol.APP);
+                cb.onResult(new JSONObject(body), null);
+            } catch (Exception e) {
+                cb.onResult(null, e.getMessage());
+            }
+        }).start();
+    }
+
+    /**
+     * 收藏设备到官方云端常用列表（remove=0）。acc 由调用方在发起时冻结。
+     */
+    public static void addFavoriteDevice(final Account acc, final String did,
+                                         final TextCallback cb) {
+        setFavoriteDevice(acc, did, false, cb);
+    }
+
+    /**
+     * 取消账户收藏设备（remove=1）。acc 由调用方在发起时冻结，
      * 避免请求期间切换账户后拿别的账户的凭据去取消收藏。
      */
     public static void removeFavoriteDevice(final Account acc, final String did,
                                             final TextCallback cb) {
+        setFavoriteDevice(acc, did, true, cb);
+    }
+
+    private static void setFavoriteDevice(final Account acc, final String did,
+                                          final boolean remove, final TextCallback cb) {
         new Thread(() -> {
-            if (acc == null || (!acc.hasToken() && !acc.hasAppToken())) {
+            if (acc == null || !acc.hasAppToken()) {
                 cb.onResult(null, "未登录");
                 return;
             }
-            boolean useApp = acc.hasAppToken();
-            String token = useApp ? acc.appToken : acc.token;
-            String appType = useApp ? "1,1" : "1,5";
-            String url = GATEWAY + "/dev/favo?did=" + enc(did) + "&remove=true";
+            if (did == null || did.trim().isEmpty()) {
+                cb.onResult(null, "设备编号为空");
+                return;
+            }
+            String url = GATEWAY + "/dev/favo?did=" + enc(did.trim()) + "&remove=" + (remove ? "1" : "0");
             try {
-                JSONObject json = new JSONObject(httpRawApp("GET", url, null, token, appType));
+                JSONObject json = new JSONObject(
+                        httpRawApp("GET", url, null, acc.appToken, "1,1", OfficialProtocol.APP)
+                );
                 int code = json.optInt("code", -999);
                 if (code == 0) {
-                    cb.onResult("已移除", null);
+                    cb.onResult(remove ? "已移除" : "已同步收藏", null);
                 } else if (code == -99) {
                     cb.onResult(null, "TOKEN_EXPIRED");
                 } else {
