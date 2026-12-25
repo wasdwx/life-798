@@ -63,13 +63,9 @@ object AutoTasks {
             Intent(context, AutoTaskReceiver::class.java).setAction(ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarm.cancel(pending)
-        if (!enabled(context) || !allowed(context)) return
-        try {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                nextRun(ZonedDateTime.now(), minute(context)).toInstant().toEpochMilli(), pending)
-        } catch (_: SecurityException) {
-            // Permission may be revoked between the check and scheduling; the settings page shows it.
-        }
+        if (!enabled(context)) return
+        val triggerAt = nextRun(ZonedDateTime.now(), minute(context)).toInstant().toEpochMilli()
+        scheduleAlarmWithFallback(context, alarm, triggerAt, pending, "daily")
     }
 
     private fun catchUpIntent(context: Context) =
@@ -77,7 +73,7 @@ object AutoTasks {
 
     /**
      * 整批任务因为网络失败（超时/断网/DNS）时排一次补跑。
-     * 每排一次计数 +1，超过 3 次就不再排，避免断网整夜反复唤醒。
+     * 每排一次计数 +1，超过上限就不再排，避免断网整夜反复唤醒。
      */
     fun scheduleCatchUp(context: Context) {
         if (!enabled(context)) return
@@ -91,14 +87,42 @@ object AutoTasks {
         val pending = PendingIntent.getBroadcast(context, CATCHUP_REQUEST, catchUpIntent(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarm.cancel(pending)
+        val delayMs = CATCHUP_DELAYS_MS[attempt]
+        val mode = scheduleAlarmWithFallback(
+            context, alarm, System.currentTimeMillis() + delayMs, pending, "catch-up"
+        ) ?: return
         prefs(context).edit().putInt(KEY_CATCHUP_ATTEMPT, attempt + 1).apply()
-        if (!allowed(context)) return
-        try {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + CATCHUP_DELAYS_MS[attempt], pending)
-            DiagLog.info("AUTOTASK catch-up " + (attempt + 1) + "/" + CATCHUP_DELAYS_MS.size
-                + " in " + (CATCHUP_DELAYS_MS[attempt] / 60_000) + " min")
-        } catch (_: SecurityException) {
+        DiagLog.info("AUTOTASK catch-up " + (attempt + 1) + "/" + CATCHUP_DELAYS_MS.size
+            + " in " + (delayMs / 60_000) + " min (" + mode + ")")
+    }
+
+    /**
+     * 优先安排精确闹钟；权限被系统回收或未授权时降级为非精确闹钟兜底，
+     * 避免自动任务悄无声息彻底停摆。返回实际调度方式（"exact"/"inexact"），失败返回 null。
+     */
+    private fun scheduleAlarmWithFallback(
+        context: Context,
+        alarm: AlarmManager,
+        triggerAtMillis: Long,
+        pending: PendingIntent,
+        label: String
+    ): String? {
+        if (allowed(context)) {
+            try {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+                return "exact"
+            } catch (e: SecurityException) {
+                DiagLog.warn("AUTOTASK $label exact alarm rejected (${e.javaClass.simpleName}), falling back to inexact")
+            }
+        } else {
+            DiagLog.warn("AUTOTASK $label exact alarm permission missing, falling back to inexact")
+        }
+        return try {
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending)
+            "inexact"
+        } catch (t: Throwable) {
+            DiagLog.warn("AUTOTASK $label fallback alarm failed: ${t.javaClass.simpleName}")
+            null
         }
     }
 
@@ -172,13 +196,20 @@ class AutoTaskReceiver : BroadcastReceiver() {
         AutoTasks.schedule(context)
         // BOOT_COMPLETED only restores the alarm: Android 15 forbids starting dataSync here.
         val triggerRun = action == AutoTasks.ACTION || action == AutoTasks.ACTION_CATCHUP
-        if (!triggerRun || !AutoTasks.enabled(context)) return
-        val message = when (TaskForegroundService.start(context)) {
+        if (!triggerRun) return
+        if (!AutoTasks.enabled(context)) {
+            DiagLog.info("AUTOTASK trigger ignored (disabled) action=$action")
+            return
+        }
+        DiagLog.info("AUTOTASK trigger action=$action exactAllowed=${AutoTasks.allowed(context)}")
+        val startResult = TaskForegroundService.start(context)
+        val message = when (startResult) {
             TaskForegroundService.StartResult.STARTED, TaskForegroundService.StartResult.ALREADY_RUNNING -> return
             TaskForegroundService.StartResult.NO_ACCOUNTS -> "请先登录账号"
             TaskForegroundService.StartResult.RISK_NOT_CONFIRMED -> "请先进入积分任务页，阅读风险提示并确认"
             TaskForegroundService.StartResult.FAILED -> "系统未允许后台启动，请打开应用运行任务"
         }
+        DiagLog.warn("AUTOTASK start did not run: $startResult")
         AppNotifications.ensureChannels(context)
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.areNotificationsEnabled()) {

@@ -292,7 +292,7 @@ public class IlifeApi {
         }).start();
     }
 
-    /** 用设备控制登录信息获取最近账单；type=91 为设备消费。 */
+    /** 用设备控制登录信息获取最近账单；cata=6 为饮水消费（含钱包 91、支付宝免密 21 等渠道）。 */
     public static void billListWithToken(final String token, final JsonCallback cb) {
         billListWithToken(token, 0, cb);
     }

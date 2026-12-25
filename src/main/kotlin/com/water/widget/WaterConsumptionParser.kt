@@ -33,13 +33,45 @@ data class WaterConsumption(
 }
 
 object WaterBillParser {
+    /** 官方 PaymentType 枚举中可用于设备消费结算的支付渠道码。 */
+    private val supportedPaymentTypes = setOf(
+        11, 12, 13, // 微信（APP / 公众号 / 小程序）
+        21, 22, 23, 24, // 支付宝（APP / 生活号 / 小程序 / 扫脸）
+        31, // 翼支付
+        41, 43, // 云闪付（APP / 小程序）
+        51, // 招商银行
+        52, // 农行支付
+        91, // 商家钱包（含积分抵扣单）
+        92, // 余额
+        93 // 一卡通
+    )
+
+    fun isSupportedPaymentType(type: Int): Boolean = type in supportedPaymentTypes
+
+    /**
+     * 判断账单是否为饮水设备消费单。
+     *
+     * 钱包消费（type=91）兼容缺失 cata 的旧测试/简略数据；
+     * 支付宝免密（type=21）等第三方渠道也可能用于钱包充值（cata=1），
+     * 因此非 91 渠道必须显式具备 cata=6 才认定为饮水消费。
+     */
+    fun isWaterBillRecord(record: JSONObject): Boolean {
+        val type = record.optInt("type", Int.MIN_VALUE)
+        if (!isSupportedPaymentType(type)) return false
+        return if (record.has("cata")) {
+            record.optInt("cata") == 6
+        } else {
+            type == 91
+        }
+    }
+
     fun recordKeys(billJson: JSONObject?): Set<String> {
         if (billJson == null || billJson.optInt("code", -999) != 0) return emptySet()
         val records = WaterRecordFields.readRecords(billJson) ?: return emptySet()
         return buildSet {
             for (index in 0 until records.length()) {
                 val record = records.optJSONObject(index) ?: continue
-                if (record.optInt("type", Int.MIN_VALUE) == 91) {
+                if (isWaterBillRecord(record)) {
                     add(WaterRecordFields.recordKey("bill", record, record.optJSONObject("data")))
                 }
             }
@@ -144,11 +176,9 @@ object WaterBillParser {
         expectedDeviceId: String,
         excludedRecordKeys: Set<String>
     ): Long? {
-        if (record.optInt("type", Int.MIN_VALUE) != 91) return null
+        if (!isWaterBillRecord(record)) return null
         // 订单 3 表示已付款；待确认、失败和取消都不能作为接水完成信号。
         if (record.optInt("status", Int.MIN_VALUE) != 3) return null
-        // cata 6 是接水消费；缺省时放行（与上游一致）。
-        if (record.has("cata") && record.optInt("cata") != 6) return null
         val data = record.optJSONObject("data")
         if (WaterRecordFields.recordKey("bill", record, data) in excludedRecordKeys) return null
         val updatedAt = WaterRecordFields.normalizeEpochMillis(record.optLong("utime", 0L))

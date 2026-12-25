@@ -535,8 +535,8 @@ public class WaterService extends Service {
     /**
      * 账单已结算、却始终查不到对应消费金额，说明这次启动后大概没有实际接水。
      *
-     * 真机数据：启动后立刻物理停止，服务端仍会生成一条 type=91 / status=3 /
-     * payment=0 的账单。只看金额的话这条记录会被跳过，监测只能空转到十分钟超时。
+     * 真机数据：启动后立刻物理停止，服务端仍会生成一条 cata=6 / status=3 /
+     * payment=0 的账单（钱包 type=91 或支付宝免密 type=21 等）。只看金额的话这条记录会被跳过，监测只能空转到十分钟超时。
      */
     private void settleOrRetry(Session current, boolean billSettled) {
         if (!isActive(current)) return;

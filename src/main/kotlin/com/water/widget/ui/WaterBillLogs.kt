@@ -1,5 +1,6 @@
 package com.water.widget.ui
 
+import com.water.widget.WaterBillParser
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,15 +62,29 @@ object WaterBillLogParser {
         val parts = buildList {
             if (gift > 0) add(PaymentPartUiState("钱包礼品金", money(gift)))
             val cash = payment - gift
-            if (cash > 0) add(PaymentPartUiState(if (gift > 0) "其他金额支付" else "金额支付（渠道未标明）", money(cash)))
+            if (cash > 0) add(PaymentPartUiState(cashPaymentLabel(bill.optInt("type", Int.MIN_VALUE), gift > 0), money(cash)))
             // 1 积分 = 1 厘
             if (points > 0) add(PaymentPartUiState("积分抵扣", "$points 积分 · ${money(points)}"))
         }
         return WaterBillPaymentUiState(money(payment + points), parts)
     }
 
+    private fun cashPaymentLabel(type: Int, hasGift: Boolean): String = when (type) {
+        11, 12, 13 -> "微信支付"
+        21, 22, 23, 24 -> "支付宝支付"
+        31 -> "翼支付"
+        41, 43 -> "云闪付支付"
+        51 -> "招商银行支付"
+        52 -> "农行支付"
+        92 -> "余额支付"
+        93 -> "一卡通支付"
+        else -> if (hasGift) "其他金额支付" else "金额支付（渠道未标明）"
+    }
+
     private fun isSettledWaterBill(bill: JSONObject) =
-        bill.optInt("type") == 91 && bill.optInt("cata") == 6 && bill.optInt("status") == 3
+        WaterBillParser.isSupportedPaymentType(bill.optInt("type", Int.MIN_VALUE)) &&
+            bill.optInt("cata") == 6 &&
+            bill.optInt("status") == 3
 
     private fun occurredAt(bill: JSONObject): Long {
         val updated = millis(bill.optLong("utime", 0L))

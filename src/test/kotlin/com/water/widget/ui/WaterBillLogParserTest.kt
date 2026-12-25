@@ -86,5 +86,46 @@ class WaterBillLogParserTest {
         assertEquals("支付明细金额异常，请稍后重试", error.message)
     }
 
+    @Test
+    fun supportsAlipayAutoDebitAndOtherPaymentChannels() {
+        val listJson = JSONObject().put("code", 0).put(
+            "data",
+            JSONArray()
+                .put(bill("ali-water", 1_800_000_200_000L, cata = 6, status = 3, type = 21))
+                .put(bill("ali-recharge", 1_800_000_300_000L, cata = 1, status = 3, type = 21))
+                .put(bill("union-water", 1_800_000_150_000L, cata = 6, status = 3, type = 41))
+                .put(bill("card-water", 1_800_000_100_000L, cata = 6, status = 3, type = 93))
+                .put(bill("unknown-type", 1_800_000_050_000L, cata = 6, status = 3, type = 999))
+        )
+
+        val bills = WaterBillLogParser.list(listJson)
+        assertEquals(listOf("ali-water", "union-water", "card-water"), bills.map { it.id })
+
+        val alipayPayment = WaterBillLogParser.payment(
+            view(bill("ali-water", 1L, cata = 6, status = 3, type = 21).put("payment", 0.13)),
+            "ali-water"
+        )
+        assertEquals("¥0.13", alipayPayment.totalText)
+        assertEquals(listOf(PaymentPartUiState("支付宝支付", "¥0.13")), alipayPayment.parts)
+
+        val wechatMixed = WaterBillLogParser.payment(
+            view(
+                bill("wx-water", 1L, cata = 6, status = 3, type = 11)
+                    .put("payment", 0.10)
+                    .put("promo", JSONObject().put("type", 4))
+                    .put("discount", 0.05)
+            ),
+            "wx-water"
+        )
+        assertEquals("¥0.15", wechatMixed.totalText)
+        assertEquals(
+            listOf(
+                PaymentPartUiState("微信支付", "¥0.10"),
+                PaymentPartUiState("积分抵扣", "50 积分 · ¥0.05")
+            ),
+            wechatMixed.parts
+        )
+    }
+
     private fun view(bill: JSONObject) = JSONObject().put("code", 0).put("data", JSONObject().put("bill", bill))
 }

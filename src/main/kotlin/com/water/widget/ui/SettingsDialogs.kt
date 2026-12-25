@@ -148,7 +148,7 @@ internal fun AutoTaskSettingsDialog(onDismiss: () -> Unit) {
         Text(
             when {
                 !enabled -> "自动任务已关闭"
-                !exactAllowed -> "尚未安排任务：请先允许精确闹钟"
+                !exactAllowed -> "已按非精确闹钟兜底（可能延迟），建议允许精确闹钟"
                 else -> "下次执行：" + AutoTasks.nextRun(ZonedDateTime.now(), minute)
                     .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
             },

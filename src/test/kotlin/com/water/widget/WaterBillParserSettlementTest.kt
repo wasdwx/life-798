@@ -152,4 +152,47 @@ class WaterBillParserSettlementTest {
         record.put("discount", 0.16)
         assertEquals(0.16, WaterBillParser.fromViewFull(view, "bill-1", since, includeZero = true)!!.paymentYuan!!, 1e-9)
     }
+
+    @Test
+    fun detectsAlipayAutoDebitAndOtherThirdPartyWaterBills() {
+        val alipay = bill(ctime = since, utime = since + 19_000L, payment = 0.13, type = 21, id = "ali-1")
+        alipay.getJSONArray("data").getJSONObject(0).put("cata", 6)
+
+        assertTrue(WaterBillParser.hasSettledRecordSince(alipay, since))
+        assertEquals("ali-1", WaterBillParser.settledBillIdSince(alipay, since))
+        assertEquals(0.13, WaterBillParser.latestSince(alipay, since)!!.paymentYuan!!, 1e-9)
+
+        val baseline = WaterBillParser.recordKeys(alipay)
+        assertTrue("bill:id:ali-1" in baseline)
+        assertFalse(WaterBillParser.hasSettledRecordSince(alipay, since, excludedRecordKeys = baseline))
+
+        val full = alipay.getJSONArray("data").getJSONObject(0)
+        val view = JSONObject().put("code", 0).put("data", JSONObject().put("bill", full))
+        assertEquals(0.13, WaterBillParser.fromViewFull(view, "ali-1", since)!!.paymentYuan!!, 1e-9)
+
+        for (type in listOf(11, 41, 52, 93)) {
+            val thirdParty = bill(ctime = since, utime = since + 10_000L, payment = 0.20, type = type, id = "t-$type")
+            thirdParty.getJSONArray("data").getJSONObject(0).put("cata", 6)
+            assertEquals(
+                "type=$type 且 cata=6 应识别为饮水消费",
+                0.20,
+                WaterBillParser.latestSince(thirdParty, since)!!.paymentYuan!!,
+                1e-9
+            )
+        }
+    }
+
+    @Test
+    fun ignoresAlipayRechargeAndThirdPartyBillWithoutWaterCategory() {
+        val recharge = bill(ctime = since, utime = since + 5_000L, payment = 5.0, type = 21, id = "ali-recharge")
+        recharge.getJSONArray("data").getJSONObject(0).put("cata", 1)
+
+        assertFalse(WaterBillParser.hasSettledRecordSince(recharge, since))
+        assertNull(WaterBillParser.latestSince(recharge, since))
+        assertTrue(WaterBillParser.recordKeys(recharge).isEmpty())
+
+        val missingCategory = bill(ctime = since, utime = since + 5_000L, payment = 0.13, type = 21, id = "ali-no-cata")
+        assertFalse(WaterBillParser.hasSettledRecordSince(missingCategory, since))
+        assertNull(WaterBillParser.latestSince(missingCategory, since))
+    }
 }
